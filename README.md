@@ -120,7 +120,7 @@ Set the environment variables from `.env.example`:
 | `RCLONE_CONFIG_BUNNY_SECRET_ACCESS_KEY` | the storage zone password |
 
 Optional: `POSTERBOARD_ENCRYPTION_KEY` (a Fernet key for the stored token; derived from
-the secret key if unset), `LINKEDIN_API_VERSION` (default `202510`; LinkedIn supports
+the secret key if unset), `LINKEDIN_API_VERSION` (default `202611`; LinkedIn supports
 each monthly version for about a year), `LINKEDIN_RENEW_WARNING_DAYS` (default 14).
 
 ### 5. DNS

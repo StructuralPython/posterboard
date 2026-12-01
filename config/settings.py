@@ -120,7 +120,7 @@ LINKEDIN_CLIENT_SECRET = env("LINKEDIN_CLIENT_SECRET")
 LINKEDIN_REDIRECT_URI = env("LINKEDIN_REDIRECT_URI", f"{POSTERBOARD_URL}/linkedin/callback/")
 LINKEDIN_SCOPES = env("LINKEDIN_SCOPES", "openid profile w_member_social")
 # Versioned /rest API: YYYYMM. LinkedIn supports each version for about a year.
-LINKEDIN_API_VERSION = env("LINKEDIN_API_VERSION", "202510")
+LINKEDIN_API_VERSION = env("LINKEDIN_API_VERSION", "202611")
 # Warn this many days before the 60-day LinkedIn token expires.
 LINKEDIN_RENEW_WARNING_DAYS = int(env("LINKEDIN_RENEW_WARNING_DAYS", "14"))
 
