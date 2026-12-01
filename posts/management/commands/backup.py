@@ -6,7 +6,7 @@ import time
 
 from django.core.management.base import BaseCommand
 
-from posts.backup import backup_once
+from posts.backup import run_backup
 
 log = logging.getLogger("posts.backup")
 
@@ -27,10 +27,7 @@ class Command(BaseCommand):
 
         signal.signal(signal.SIGTERM, stop)
         while True:
-            try:
-                backup_once()
-            except Exception:
-                log.exception("Backup failed; retrying next time")
+            run_backup()
             if not every or stopping:
                 break
             for _ in range(every):
@@ -39,7 +36,4 @@ class Command(BaseCommand):
                 time.sleep(1)
         if every:
             # One last backup on shutdown, so recent edits aren't lost.
-            try:
-                backup_once()
-            except Exception:
-                log.exception("Final backup failed")
+            run_backup()

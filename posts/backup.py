@@ -16,10 +16,12 @@ Remote layout under ``POSTERBOARD_BACKUP_REMOTE`` (e.g. ``bunny:posterboard-link
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import sqlite3
 import subprocess
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from django.conf import settings
@@ -28,16 +30,35 @@ from django.utils import timezone
 log = logging.getLogger("posts.backup")
 
 DB_NAME = "posterboard.sqlite3"
+STATUS_NAME = "status.json"
+# The loop backs up every 5 minutes; no success for this long means it isn't working.
+STALE_AFTER = timedelta(minutes=15)
+
+
+class RcloneError(subprocess.CalledProcessError):
+    """A failed rclone command, with rclone's own message in str()."""
+
+    def __str__(self) -> str:
+        lines = [line for line in (self.stderr or "").splitlines() if line.strip()]
+        detail = lines[-1] if lines else f"exit status {self.returncode}"
+        return f"rclone {self.cmd[1]} failed: {detail}"
+
+
+class BackupUnreachable(RuntimeError):
+    """The backup remote is set but can't be read: wrong key, endpoint or zone."""
 
 
 def remote() -> str:
     return os.environ.get("POSTERBOARD_BACKUP_REMOTE", "").rstrip("/")
 
 
-def rclone(*args: str) -> None:
+def rclone(*args: str) -> str:
     command = ["rclone", *args]
     log.debug("%s", " ".join(command))
-    subprocess.run(command, check=True, capture_output=True, text=True)
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode:
+        raise RcloneError(result.returncode, command, result.stdout, result.stderr)
+    return result.stdout
 
 
 def snapshot(db_path: Path, target: Path) -> Path:
@@ -96,20 +117,80 @@ def backup_once(state_dir: Path | None = None) -> bool:
     return uploaded
 
 
+def _state_dir() -> Path:
+    return Path(settings.DATA_DIR) / ".backup"
+
+
+def run_backup(state_dir: Path | None = None) -> None:
+    """One backup pass for the loop: never raises, records the outcome for the dashboard."""
+    state_dir = state_dir or _state_dir()
+    status = read_status(state_dir)
+    now = timezone.now().isoformat()
+    try:
+        backup_once(state_dir)
+    except Exception as exc:
+        log.exception("Backup failed; retrying next time")
+        status.update(last_error=str(exc), last_error_at=now)
+    else:
+        if not remote():
+            return
+        status.update(last_success=now, last_error="", last_error_at="")
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / STATUS_NAME).write_text(json.dumps(status))
+
+
+def read_status(state_dir: Path | None = None) -> dict:
+    path = (state_dir or _state_dir()) / STATUS_NAME
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def backup_health(state_dir: Path | None = None) -> dict:
+    """
+    The backups' state for the dashboard: "off" (no remote set), "ok",
+    "failing" (the last attempt failed) or "stale" (no success lately, e.g.
+    the loop isn't running). 'error' is the last failure; 'last_success' a datetime or None.
+    """
+    if not remote():
+        return {"state": "off", "error": "", "last_success": None}
+    status = read_status(state_dir)
+    last = status.get("last_success")
+    last = datetime.fromisoformat(last) if last else None
+    if status.get("last_error"):
+        state = "failing"
+    elif last is None or timezone.now() - last > STALE_AFTER:
+        state = "stale"
+    else:
+        state = "ok"
+    return {"state": state, "error": status.get("last_error", ""), "last_success": last}
+
+
 def restore_if_missing() -> bool:
-    """On a fresh container, fetch the database and media from the backup. True if restored."""
+    """
+    On a fresh container, fetch the database and media from the backup. True if restored.
+
+    Raises BackupUnreachable if the remote can't be listed (a wrong key, say):
+    starting with an empty database then would hide that nothing is backed up.
+    """
     dest = remote()
     db_path = Path(settings.DATABASES["default"]["NAME"])
     if not dest or (db_path.exists() and db_path.stat().st_size > 0):
         return False
-    db_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        rclone("copyto", f"{dest}/{DB_NAME}", str(db_path))
+        listing = rclone("lsf", "--max-depth", "1", dest).split()
     except subprocess.CalledProcessError as exc:
-        if _not_found(exc):
-            log.info("No backup yet; starting with a new database.")
-            return False
-        raise
+        raise BackupUnreachable(
+            f"Can't read the backup at {dest} ({exc}). Check "
+            "RCLONE_CONFIG_BUNNY_SECRET_ACCESS_KEY (the storage zone's password). Not "
+            "starting with an empty database, which would hide that nothing is backed up."
+        ) from exc
+    if DB_NAME not in listing:
+        log.info("No backup yet; starting with a new database.")
+        return False
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    rclone("copyto", f"{dest}/{DB_NAME}", str(db_path))
     try:
         rclone("copy", f"{dest}/media", str(settings.MEDIA_ROOT))
     except subprocess.CalledProcessError as exc:

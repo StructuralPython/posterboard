@@ -55,9 +55,14 @@ bunny.net edge (TLS) ──► Caddy :8080 ──► tinyauth :3000   (login pag
 - **SQLite** in WAL mode. Every 5 minutes the backup loop takes a consistent snapshot with
   SQLite's backup API. If anything changed, it uploads it with rclone, keeps one copy per
   day under `daily/`, and copies new media. It also backs up once more on shutdown.
-- **On a fresh container** (a redeploy, a move), `manage.py restore` downloads the
-  latest database and media before the app starts. A container's disk can be thrown
-  away; the storage zone is the real copy.
+- **A persistent volume at `/data`** keeps the database and media across restarts and
+  redeploys. Keep the app at **one** replica: every replica gets its own empty volume.
+- **On a fresh container** (a new volume, a move), `manage.py restore` downloads the
+  latest database and media before the app starts. If the storage zone can't be read
+  (a wrong password, say), the container stops with the reason in its log instead of
+  starting with an empty database.
+- **Every page shows a red "Backups failing" alert** with rclone's message when the last
+  backup failed, or when none has succeeded in 15 minutes.
 
 `deploy/entrypoint.sh` starts it all and stops the container if any part exits, so Magic
 Containers restarts it cleanly.
@@ -106,7 +111,8 @@ public (the repo stays private), so Magic Containers pulls it without a token. T
 holds no secrets: they all come from environment variables.
 
 In Magic Containers, create an app from the image and expose container port **8080**.
-Set the environment variables from `.env.example`:
+Fix it at one replica (no autoscaling), and add a persistent volume mounted at `/data`
+(1 GB is plenty). Set the environment variables from `.env.example`:
 
 | Variable | Value |
 | --- | --- |

@@ -80,6 +80,8 @@ h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .07em; color: 
 .message-success { background: var(--accent-soft); }
 .message-warning { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
 .message-error { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 30%, transparent); }
+.backup-alert { margin-bottom: 1rem; }
+.backup-alert code { overflow-wrap: anywhere; }
 
 /* Connection */
 .connection { display: grid; grid-template-columns: auto 1fr auto; gap: 1.25rem; align-items: center; }
