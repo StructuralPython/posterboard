@@ -65,7 +65,7 @@ jobs:
             -e DJANGO_SECRET_KEY=ci -e POSTERBOARD_URL=http://posterboard.localhost:8080 \
             -e TINYAUTH_APPURL=http://auth.posterboard.localhost:8080 \
             -e 'TINYAUTH_AUTH_USERS=ci:$2a$10$3jaaaJTyZqRg.CGOhVzaz.GbT7Ld6cBYna0MvS9kK0N58HKSo4lna' \
-            -e TINYAUTH_AUTH_SECURECOOKIE=false \
+            -e TINYAUTH_AUTH_SECURECOOKIE=false -e POSTERBOARD_BACKUP_REMOTE= \
             "${{ env.IMAGE }}:sha-$(git rev-parse --short HEAD)"
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/healthz && break; sleep 2; done
           curl -sf http://127.0.0.1:8080/healthz
@@ -83,3 +83,7 @@ jobs:
           css=$(curl -s -H 'Host: posterboard.localhost' http://127.0.0.1:8080/privacy/ | grep -o '/static/[^"]*\.css')
           curl -sf -o /dev/null -H 'Host: posterboard.localhost' "http://127.0.0.1:8080$css"
           docker logs pb 2>&1 | tail -20
+          # With the storage zone set but no password, the container refuses to start
+          # with an empty database.
+          ! timeout 120 docker run --rm -e DJANGO_SECRET_KEY=ci "${{ env.IMAGE }}:sha-$(git rev-parse --short HEAD)" > nobackup.log 2>&1
+          grep -q "Can't read the backup" nobackup.log || { tail -20 nobackup.log; exit 1; }
