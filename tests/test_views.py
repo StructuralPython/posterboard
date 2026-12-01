@@ -247,3 +247,17 @@ def test_caddy_sends_plain_http_visits_to_https():
     caddyfile = open("deploy/Caddyfile").read()
     assert "not header X-Forwarded-Proto https" in caddyfile
     assert "redir @insecure https://{host}{uri}" in caddyfile
+
+
+def test_failing_backups_are_shown_on_every_page(client, connection, settings, tmp_path, monkeypatch):
+    from posts import backup
+
+    monkeypatch.setenv("POSTERBOARD_BACKUP_REMOTE", "bunny:pb")
+    monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
+    state = tmp_path / ".backup"
+    state.mkdir()
+    (state / backup.STATUS_NAME).write_text('{"last_error": "rclone copyto failed: 403 Forbidden"}')
+    html = client.get("/").content.decode()
+    assert "Backups failing" in html
+    assert "rclone copyto failed: 403 Forbidden" in html
+    assert "Last successful backup: never" in html

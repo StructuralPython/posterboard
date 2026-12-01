@@ -21,11 +21,23 @@
         {% else %}
           <a class="pill pill-bad" href="{% url 'dashboard' %}#connection">LinkedIn not connected</a>
         {% endif %}
+        {% if backups.state == "failing" or backups.state == "stale" %}
+          <span class="pill pill-bad" title="{{ backups.error|default:'No successful backup in the last 15 minutes' }}">Backups {% if backups.state == "failing" %}failing{% else %}not running{% endif %}</span>
+        {% elif backups.state == "off" %}
+          <span class="pill pill-warn" title="POSTERBOARD_BACKUP_REMOTE is not set">Backups off</span>
+        {% endif %}
         <a class="button button-primary" href="{% url 'post_new' %}">New post</a>
       </nav>
     </div>
   </header>
   <main class="page">
+    {% if backups.state == "failing" or backups.state == "stale" %}
+      <div class="message message-error backup-alert">
+        <strong>Backups aren't working</strong>, so a redeploy or restart would lose your posts.
+        {% if backups.error %}<br><code>{{ backups.error }}</code>{% endif %}
+        <br>Last successful backup: {% if backups.last_success %}{{ backups.last_success|date:"M j, H:i" }}{% else %}never{% endif %}.
+      </div>
+    {% endif %}
     {% if messages %}
       <ul class="messages">
         {% for message in messages %}<li class="message message-{{ message.tags }}">{{ message }}</li>{% endfor %}
